@@ -561,19 +561,48 @@ select.camp__entrada {
   overflow: hidden;
 }
 
+/* Barreta del full inferior (js/ui/fullInferior.js). Es veu de 40 × 5 px,
+   però la zona que respon al dit és tota l'amplada, des de la vora de dalt
+   del panell fins al títol; amb el títol, que també respon, passa dels
+   44 px. Els marges negatius deixen el contingut on era. */
 .panell__ansa {
   appearance: none;
   -webkit-appearance: none;
-  margin: 0;
+  position: relative;
+  margin: calc(-1 * var(--espai-xs)) 0 calc(-1 * var(--espai-s));
   padding: 0;
   border: none;
-  align-self: center;
-  width: 40px;
-  height: 5px;
-  border-radius: var(--radi-rodo);
-  background-color: var(--color-vora);
+  align-self: stretch;
+  height: calc(var(--espai-xs) + 5px + var(--espai-s));
+  background: none;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.panell__ansa::before {
+  content: "";
+  position: absolute;
+  top: var(--espai-xs);
+  left: 50%;
+  width: 40px;
+  height: 5px;
+  margin-left: -20px;
+  border-radius: var(--radi-rodo);
+  background-color: var(--color-vora);
+}
+
+@media (max-width: 899.98px) {
+  /* Lliscar el dit per la franja de dalt mou el panell, no la pàgina;
+     plegat, el panell no es desplaça i tot ell respon al dit. */
+  .panell__ansa,
+  .panell .panell__titol {
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .panell--plegat {
+    touch-action: pan-x;
+  }
 }
 
 .panell__titol {
