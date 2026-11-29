@@ -6,7 +6,9 @@
 //   - ombrejat amb llum rasant del nord-oest i el relleu exagerat;
 //   - ombres projectades (sense arribar a negre: el relleu s'ha de llegir
 //     també a l'ombra);
-//   - oclusió del cel: les valls estretes i els barrancs fosquegen.
+//   - oclusió del cel: les valls estretes i els barrancs fosquegen;
+//   - realç de la curvatura: a petita escala, les carenes s'aclareixen i
+//     els barrancs s'enfosqueixen (el relleu queda «gravat», més nítid).
 // Com que no fa servir l'ortofoto, surt igual a tot el món.
 //
 // Càlcul pur, sense UI: rep la graella del MDT i torna els píxels (RGBA).
@@ -50,6 +52,13 @@ const LLUM_OMBRA = 0.4;
 // 200; per a l'oclusió, fins a 40.
 const DISTANCIES = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60, 90, 135, 200];
 const DISTANCIA_OCLUSIO = 40;
+// Realç de la curvatura: força, radis (píxels de la textura) i pes de cada
+// escala, i límits del factor de llum. Provat amb Mario: 1,5 era suau i 2,
+// massa marcat en zones planes (2026-11-29).
+const CURVATURA = 1.75;
+const RADIS_CURVATURA = [3, 10];
+const PESOS_CURVATURA = [0.6, 0.4];
+const LIMITS_CURVATURA = [0.6, 1.35];
 
 /**
  * @param {{ncols: number, nrows: number, xll: number, yll: number, cellsize: number, valors: ArrayLike<number>}} graella
@@ -89,6 +98,13 @@ export function pintarArtistica(graellaOriginal, requadre, { maxPixels = 1536 } 
     }
   }
   const sol = vectorSol();
+  // Curvatura a cada escala: l'altitud menys la mitjana del voltant, en
+  // forma de pendent (dividida pel radi en metres), perquè valgui igual
+  // per a zones petites i grans.
+  const curvatures = RADIS_CURVATURA.map((radi) => {
+    const mitjana = difuminarCaixa(z, ampleZ, alcada + 2, radi);
+    return z.map((valor, i) => (EXAGERACIO * (valor - mitjana[i])) / (radi * pasX));
+  });
 
   const pixels = new Uint8ClampedArray(amplada * alcada * 4);
   for (let fila = 0; fila < alcada; fila++) {
@@ -102,7 +118,9 @@ export function pintarArtistica(graellaOriginal, requadre, { maxPixels = 1536 } 
       const dzdy = (EXAGERACIO * (z[j - ampleZ - 1] + 2 * z[j - ampleZ] + z[j - ampleZ + 1] - z[j + ampleZ - 1] - 2 * z[j + ampleZ] - z[j + ampleZ + 1])) / (8 * pasY);
       const lambert = Math.max(0, (-dzdx * sol[0] - dzdy * sol[1] + sol[2]) / Math.hypot(dzdx, dzdy, 1)) / sol[2];
       const directa = lambert * (LLUM_OMBRA + (1 - LLUM_OMBRA) * mostrejar(ombra, x, y));
-      const l = (AMBIENT + DIRECTA * directa) * Math.pow(mostrejar(cel, x, y), OCLUSIO);
+      const curvatura = PESOS_CURVATURA[0] * curvatures[0][j] + PESOS_CURVATURA[1] * curvatures[1][j];
+      const realc = Math.max(LIMITS_CURVATURA[0], Math.min(LIMITS_CURVATURA[1], 1 + CURVATURA * curvatura));
+      const l = (AMBIENT + DIRECTA * directa) * Math.pow(mostrejar(cel, x, y), OCLUSIO) * realc;
       // Al sol, una mica més càlid; a l'ombra, una mica més blau.
       const tint = [1 + 0.06 * (directa - 0.5), 1, 1 - 0.08 * (directa - 0.5)];
       const i = (fila * amplada + col) * 4;
@@ -218,6 +236,31 @@ function suavitzar({ ncols, nrows, valors }) {
         for (let dc = -1; dc <= 1; dc++) suma += (2 - Math.abs(df)) * (2 - Math.abs(dc)) * valor(f + df, c + dc);
       }
       sortida[f * ncols + c] = suma / 16;
+    }
+  }
+  return sortida;
+}
+
+// Mitjana mòbil (quadrat de costat 2r+1) d'un camp de w x h, en dues
+// passades (files i columnes) amb sumes acumulades.
+function difuminarCaixa(valors, w, h, r) {
+  const files = new Float32Array(w * h);
+  const sortida = new Float32Array(w * h);
+  const n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    let suma = 0;
+    for (let k = -r; k <= r; k++) suma += valors[y * w + Math.max(0, Math.min(w - 1, k))];
+    for (let x = 0; x < w; x++) {
+      files[y * w + x] = suma / n;
+      suma += valors[y * w + Math.min(w - 1, x + r + 1)] - valors[y * w + Math.max(0, x - r)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let suma = 0;
+    for (let k = -r; k <= r; k++) suma += files[Math.max(0, Math.min(h - 1, k)) * w + x];
+    for (let y = 0; y < h; y++) {
+      sortida[y * w + x] = suma / n;
+      suma += files[Math.min(h - 1, y + r + 1) * w + x] - files[Math.max(0, y - r) * w + x];
     }
   }
   return sortida;
