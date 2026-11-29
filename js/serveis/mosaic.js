@@ -60,15 +60,20 @@ export function pasMinimZona(zona) {
  * Pas final i punts que tindrà el model. Els punts es compten com la
  * superfície dividida pel pas al quadrat; si passen del màxim, el pas
  * puja fins a quedar-s'hi (arrodonit a dècimes de metre, cap amunt).
+ * Amb la font (opcional), el pas és un dels que la font dona sense
+ * graons (vegeu ServeiMDT.pasExacte): el més proper al demanat o, si
+ * s'ha de retallar, el primer que hi cap.
  *
+ * @param {{pasExacte?: (pas: number, opcions?: {amunt?: boolean}) => number}} [font]
  * @returns {{pas: number, punts: number, retallat: boolean}}
  */
-export function ajustarPas(parts, pasDemanat, maximPunts) {
+export function ajustarPas(parts, pasDemanat, maximPunts, font) {
   const area = areaZona(parts);
-  let pas = pasDemanat;
+  let pas = font?.pasExacte ? font.pasExacte(pasDemanat) : pasDemanat;
   let retallat = false;
   if (area / (pas * pas) > maximPunts) {
     pas = Math.ceil(Math.sqrt(area / maximPunts) * 10) / 10;
+    if (font?.pasExacte) pas = font.pasExacte(pas, { amunt: true });
     retallat = true;
   }
   return { pas, punts: Math.round(area / (pas * pas)), retallat };

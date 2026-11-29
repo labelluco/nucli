@@ -168,7 +168,10 @@ async function texturaArtistica({ font, requadre, graella, pas, gir, maxPixels }
 }
 
 async function demanarGraella(zona, detall, font) {
-  const pas = pasPerDetall(zona.parts, detall, font.pasMinim);
+  // Un pas que el servei no hagi de remostrejar a salts (vegeu
+  // ServeiMDT.pasExacte): el relleu tindria graons regulars.
+  const pasDetall = pasPerDetall(zona.parts, detall, font.pasMinim);
+  const pas = font.pasExacte ? font.pasExacte(pasDetall) : pasDetall;
   const limits = limitsDeParts(zona.parts);
   // Marge de dues cel·les: la interpolació bilineal de la vora necessita
   // els veïns de fora del perímetre.

@@ -35,10 +35,13 @@ export class ServeiMDT {
    * relleu surt amb graons regulars que l'ombrejat converteix en una
    * trama de quadrets.
    * @param {number} pasMetres
+   * @param {{amunt?: boolean}} [opcions] amunt: el múltiple que no és més
+   *   fi que el pas (per no passar d'un màxim de punts)
    */
-  static pasExacte(pasMetres) {
+  static pasExacte(pasMetres, { amunt = false } = {}) {
     const cobertura = pasCoberturaPer(pasMetres);
-    return cobertura * Math.max(1, Math.round(pasMetres / cobertura));
+    const vegades = amunt ? Math.ceil(pasMetres / cobertura - 1e-9) : Math.round(pasMetres / cobertura);
+    return cobertura * Math.max(1, vegades);
   }
 
   /**
