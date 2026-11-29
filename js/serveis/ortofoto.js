@@ -126,7 +126,7 @@ function pixelMercator([lat, lng], zoom) {
   return [((lng + 180) / 360) * mida, (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * mida];
 }
 
-export function carregarImatge(url) {
+function carregarImatge(url) {
   return new Promise((resoldre, rebutjar) => {
     const imatge = new Image();
     imatge.crossOrigin = 'anonymous';

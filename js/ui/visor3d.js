@@ -14,9 +14,9 @@
 //
 // Novetats: superfície i laterals en malles separades (la superfície
 // indexada, amb normals suaus; les parets amb normals planes), i cinc
-// capes: ortofoto PNOA com a textura, natural (l'ortofoto classificada i
-// repintada, vegeu serveis/texturaNatural.js), color per altitud, color per
-// pendent o neutre. Opcionalment, les cotes màxima i mínima (tija i etiqueta)
+// capes: ortofoto PNOA com a textura, artística (relleu il·lustrat, vegeu
+// serveis/texturaArtistica.js), color per altitud, color per pendent o
+// neutre. Opcionalment, les cotes màxima i mínima (tija i etiqueta)
 // i punts marcats per l'app (mostrarPunts: un punt d'observació, una antena...)
 // i línies que segueixen el relleu (mostrarLinies: un track, una ruta).
 //
@@ -29,6 +29,10 @@ import { colorAltitud, colorPendent } from '../serveis/escalaColor.js';
 import { trianglesModel } from '../geometria/solid.js';
 
 const COLOR_NEUTRE = '#b8ad95';
+// Capa artística: part de la textura que es veu tal qual (emissiva) i color
+// del material per a la part il·luminada pel visor (volum en girar el model).
+const EMISSIU_ARTISTICA = 0.7;
+const COLOR_ARTISTICA = '#555555';
 const COLOR_LATERALS = '#d9cfba';
 
 /**
@@ -60,7 +64,7 @@ export class Visor3D {
     this._model = null;
     this._opcions = null;
     this._textura = null;
-    this._texturaNatural = null;
+    this._texturaArtistica = null;
     this._capa = 'neutre';
     this._grup = null;
     this._idAnimacio = null;
@@ -89,7 +93,7 @@ export class Visor3D {
 
   /**
    * @param {ReturnType<import('../geometria/solid.js').construirModel>} model
-   * @param {{exageracio?: number, gruixBaseMetres?: number, ambLaterals?: boolean, textura?: {url?: string, canvas?: HTMLCanvasElement, requadre: object}|null, capa?: 'ortofoto'|'natural'|'altitud'|'pendent'|'neutre', direccioCamera?: number[]}} opcions
+   * @param {{exageracio?: number, gruixBaseMetres?: number, ambLaterals?: boolean, textura?: {url?: string, canvas?: HTMLCanvasElement, requadre: object}|null, capa?: 'ortofoto'|'artistica'|'altitud'|'pendent'|'neutre', direccioCamera?: number[]}} opcions
    *   direccioCamera: d'on mira la càmera al principi, [x, y, z] de l'escena
    *   (x = est, y = amunt, z = sud); per defecte, des del sud-est.
    */
@@ -152,35 +156,40 @@ export class Visor3D {
   }
 
   /**
-   * Textura natural (la de generarModel().texturaNatural()) per a la capa
-   * 'natural'. Es posa a part perquè només es calcula si es demana; un model
+   * Textura artística (la de generarModel().texturaArtistica()) per a la
+   * capa 'artistica'. Es posa a part perquè només es calcula si es demana; un model
    * nou (mostrar) la descarta.
-   * @param {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}} natural
+   * @param {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}} artistica
    */
-  posarTexturaNatural(natural) {
+  posarTexturaArtistica(artistica) {
     if (!this._model) return;
-    this._texturaNatural?.dispose();
-    this._texturaNatural = new THREE.CanvasTexture(natural.canvas);
-    this._texturaNatural.encoding = THREE.sRGBEncoding;
-    this._texturaNatural.anisotropy = this._renderer.capabilities.getMaxAnisotropy();
-    this.actualitzar({ texturaNatural: natural });
+    this._texturaArtistica?.dispose();
+    this._texturaArtistica = new THREE.CanvasTexture(artistica.canvas);
+    this._texturaArtistica.encoding = THREE.sRGBEncoding;
+    this._texturaArtistica.anisotropy = this._renderer.capabilities.getMaxAnisotropy();
+    this.actualitzar({ texturaArtistica: artistica });
   }
 
-  /** 'ortofoto' | 'natural' | 'altitud' | 'pendent' | 'neutre' */
+  /** 'ortofoto' | 'artistica' | 'altitud' | 'pendent' | 'neutre' */
   aplicarCapa(capa) {
     this._capa = capa;
     if (!this._superficie) return;
     const material = this._superficie.material;
     const geometria = this._superficie.geometry;
-    const natural = capa === 'natural' && geometria.userData.uvNatural;
-    material.map = capa === 'ortofoto' ? this._textura : natural ? this._texturaNatural : null;
+    const artistica = capa === 'artistica' && geometria.userData.uvArtistica;
+    material.map = capa === 'ortofoto' ? this._textura : artistica ? this._texturaArtistica : null;
     // Cada textura té les seves coordenades (l'ortofoto pot ser en Web Mercator).
-    geometria.setAttribute('uv', natural ? geometria.userData.uvNatural : geometria.userData.uvOrtofoto);
+    geometria.setAttribute('uv', artistica ? geometria.userData.uvArtistica : geometria.userData.uvOrtofoto);
+    // La textura artística ja porta l'ombrejat: es mostra quasi tal qual
+    // (emissiva) i la llum del visor només hi suma una mica de volum.
+    material.emissiveMap = artistica ? this._texturaArtistica : null;
+    material.emissive.set(artistica ? '#ffffff' : '#000000');
+    material.emissiveIntensity = artistica ? EMISSIU_ARTISTICA : 1;
     material.vertexColors = capa === 'altitud' || capa === 'pendent';
     if (material.vertexColors) {
       geometria.setAttribute('color', geometria.userData[capa === 'pendent' ? 'colorsPendent' : 'colorsAltitud']);
     }
-    material.color.set(capa === 'neutre' ? COLOR_NEUTRE : '#ffffff');
+    material.color.set(capa === 'neutre' ? COLOR_NEUTRE : artistica ? COLOR_ARTISTICA : '#ffffff');
     material.needsUpdate = true;
   }
 
@@ -319,8 +328,8 @@ export class Visor3D {
     // suaus (sense facetes visibles).
     const posicions = new Float32Array(n * 3);
     const uvs = new Float32Array(n * 2);
-    const aUVNatural = this._opcions.texturaNatural?.aUV;
-    const uvsNatural = aUVNatural ? new Float32Array(n * 2) : null;
+    const aUVArtistica = this._opcions.texturaArtistica?.aUV;
+    const uvsArtistica = aUVArtistica ? new Float32Array(n * 2) : null;
     const colors = new Float32Array(n * 3);
     const colorsPendent = new Float32Array(n * 3);
     const pendents = pendentsPerVertex(model);
@@ -342,7 +351,7 @@ export class Visor3D {
         uvs[i * 2] = (x - requadreTextura.minX) / (requadreTextura.maxX - requadreTextura.minX);
         uvs[i * 2 + 1] = (y - requadreTextura.minY) / (requadreTextura.maxY - requadreTextura.minY);
       }
-      if (aUVNatural) uvsNatural.set(aUVNatural(x, y), i * 2);
+      if (aUVArtistica) uvsArtistica.set(aUVArtistica(x, y), i * 2);
       color.set(colorAltitud(z, model.altitudMinima, model.altitudMaxima).fillColor);
       colors.set([color.r, color.g, color.b], i * 3);
       color.set(colorPendent(pendents[i]).fillColor);
@@ -351,7 +360,7 @@ export class Visor3D {
     const geometriaSuperficie = new THREE.BufferGeometry();
     geometriaSuperficie.setAttribute('position', new THREE.BufferAttribute(posicions, 3));
     geometriaSuperficie.userData.uvOrtofoto = new THREE.BufferAttribute(uvs, 2);
-    if (uvsNatural) geometriaSuperficie.userData.uvNatural = new THREE.BufferAttribute(uvsNatural, 2);
+    if (uvsArtistica) geometriaSuperficie.userData.uvArtistica = new THREE.BufferAttribute(uvsArtistica, 2);
     geometriaSuperficie.setAttribute('uv', geometriaSuperficie.userData.uvOrtofoto);
     geometriaSuperficie.userData.colorsAltitud = new THREE.BufferAttribute(colors, 3);
     geometriaSuperficie.userData.colorsPendent = new THREE.BufferAttribute(colorsPendent, 3);
@@ -661,7 +670,7 @@ export class Visor3D {
       o.material?.dispose();
     });
     this._textura?.dispose();
-    this._texturaNatural?.dispose();
+    this._texturaArtistica?.dispose();
     this._controls?.dispose();
     this._renderer?.dispose();
     this._renderer?.domElement.remove();
@@ -699,7 +708,7 @@ export class Visor3D {
     this._grup = null;
     this._superficie = null;
     this._textura = null;
-    this._texturaNatural = null;
+    this._texturaArtistica = null;
     this._renderer = null;
     this._controls = null;
     this._escena = null;

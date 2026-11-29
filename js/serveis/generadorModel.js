@@ -6,16 +6,15 @@ import { Terreny } from '../geometria/terreny.js';
 import { construirModel, girarModel, desferGir } from '../geometria/solid.js';
 import { limitsDeParts } from '../geometria/poligon.js';
 import { fontPer, fontMundial } from './fontsDades.js';
-import { carregarImatge } from './ortofoto.js';
-import { pintarNatural } from './texturaNatural.js';
+import { pintarArtistica } from './texturaArtistica.js';
 
-// La textura natural (vegeu texturaNatural.js) no passa d'aquí: el càlcul i
-// la memòria creixen amb el quadrat del costat (1536 px: 1-3 s i uns 150 MB).
-const MAX_PIXELS_NATURAL = 1536;
-// La textura natural demana el MDT amb aquestes cel·les al llarg del costat
+// La textura artística (vegeu texturaArtistica.js) no passa d'aquí: el càlcul
+// i la memòria creixen amb el quadrat del costat.
+const MAX_PIXELS_ARTISTICA = 1536;
+// La textura artística demana el MDT amb aquestes cel·les al llarg del costat
 // més llarg (sense baixar del pas mínim de la font): més detall que el
 // model, que en té 80-280 (NIVELLS_DETALL).
-const CELLES_MDT_NATURAL = 640;
+const CELLES_MDT_ARTISTICA = 640;
 
 // Punts al llarg del costat més llarg de la zona per a cada nivell.
 export const NIVELLS_DETALL = { baix: 80, mitja: 160, alt: 280 };
@@ -114,34 +113,32 @@ export async function generarModel(zona, detall, onProgres = () => {}, { maxPixe
     pas,
     terreny,
     textura,
-    // Es calcula només si es demana (la capa «Natural»): uns segons.
-    texturaNatural: () =>
-      texturaNatural({
+    // Es calcula només si es demana (la capa «Artística»): uns segons.
+    texturaArtistica: () =>
+      texturaArtistica({
         font,
         requadre: requadreTextura,
-        textura,
         graella,
         pas,
         gir: model.gir,
-        maxPixels: Math.min(maxPixelsTextura ?? MAX_PIXELS_NATURAL, MAX_PIXELS_NATURAL),
+        maxPixels: Math.min(maxPixelsTextura ?? MAX_PIXELS_ARTISTICA, MAX_PIXELS_ARTISTICA),
       }),
     font: { id: font.id, etiqueta: font.etiqueta, atribucio: font.atribucio },
   };
 }
 
 /**
- * La textura natural (vegeu texturaNatural.js) en un canvas, amb la
+ * La textura artística (vegeu texturaArtistica.js) en un canvas, amb la
  * coordenada de textura de cada vèrtex del model (desfent el gir, si n'hi ha).
- * Fa servir l'ortofoto del model (els seus píxels) i un MDT més fi que el
- * del model, si la font en té.
+ * Fa servir un MDT més fi que el del model, si la font en té.
  * @returns {Promise<{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}>}
  */
-async function texturaNatural({ font, requadre, textura, graella, pas, gir, maxPixels }) {
+async function texturaArtistica({ font, requadre, graella, pas, gir, maxPixels }) {
   const costat = Math.max(requadre.maxX - requadre.minX, requadre.maxY - requadre.minY);
-  const pasFi = Math.max(font.pasMinim ?? PAS_MINIM_METRES, costat / CELLES_MDT_NATURAL);
-  const [mdt, imatge] = await Promise.all([
+  const pasFi = Math.max(font.pasMinim ?? PAS_MINIM_METRES, costat / CELLES_MDT_ARTISTICA);
+  const mdt =
     pasFi < pas * 0.8
-      ? font.graella(
+      ? await font.graella(
           {
             minX: requadre.minX - 2 * pasFi,
             minY: requadre.minY - 2 * pasFi,
@@ -150,20 +147,12 @@ async function texturaNatural({ font, requadre, textura, graella, pas, gir, maxP
           },
           pasFi
         )
-      : graella,
-    carregarImatge(textura.url),
-  ]);
-  const canvasOrto = document.createElement('canvas');
-  canvasOrto.width = imatge.naturalWidth;
-  canvasOrto.height = imatge.naturalHeight;
-  const context = canvasOrto.getContext('2d', { willReadFrequently: true });
-  context.drawImage(imatge, 0, 0);
-  const orto = { amplada: canvasOrto.width, alcada: canvasOrto.height, dades: context.getImageData(0, 0, canvasOrto.width, canvasOrto.height).data };
+      : graella;
 
   // Es cedeix el fil perquè la interfície pinti el missatge de càrrega
   // abans del càlcul (que és síncron).
   await new Promise((resoldre) => setTimeout(resoldre, 30));
-  const { amplada, alcada, pixels } = pintarNatural(orto, textura.aUVUtm, mdt, requadre, { maxPixels });
+  const { amplada, alcada, pixels } = pintarArtistica(mdt, requadre, { maxPixels });
   const canvas = document.createElement('canvas');
   canvas.width = amplada;
   canvas.height = alcada;
