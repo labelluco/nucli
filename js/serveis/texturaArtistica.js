@@ -10,8 +10,11 @@
 // Com que no fa servir l'ortofoto, surt igual a tot el món.
 //
 // Càlcul pur, sense UI: rep la graella del MDT i torna els píxels (RGBA).
-// Els camps de llum es calculen a la resolució del MDT i cada píxel de la
-// textura els interpola.
+// El relleu s'interpola (bicúbica) fins a la mida de la textura i l'ombrejat
+// es calcula a cada píxel: les carenes i els barrancs queden nets, sense el
+// desenfocament d'interpolar la llum. Les ombres projectades i l'oclusió,
+// que són de mida més gran i costen més, es calculen a la resolució del MDT
+// i s'interpolen.
 //
 // Paleta i paràmetres triats amb Mario (Penyagolosa, 3 i 20 km, 2026-11-29):
 // paleta «atles», ombrejat fort.
@@ -51,26 +54,50 @@ const DISTANCIA_OCLUSIO = 40;
  * @param {{maxPixels?: number}} [opcions] Costat més llarg de la textura
  * @returns {{amplada: number, alcada: number, pixels: Uint8ClampedArray}} RGBA, fila 0 al nord
  */
-export function pintarArtistica(graella, requadre, { maxPixels = 1536 } = {}) {
+export function pintarArtistica(graellaOriginal, requadre, { maxPixels = 1536 } = {}) {
+  // El servei de l'IGN redueix el MDT agafant un punt de cada n, sense fer
+  // la mitjana: queda un soroll que l'ombrejat píxel a píxel faria visible
+  // (esglaons als cingles). Una passada suau (1-2-1) el treu.
+  const graella = { ...graellaOriginal, valors: suavitzar(graellaOriginal) };
   const ample = requadre.maxX - requadre.minX;
   const alt = requadre.maxY - requadre.minY;
-  // Més de dos píxels per cel·la del MDT no afegeix res.
-  const costat = Math.min(maxPixels, 2 * Math.max(ample, alt) / graella.cellsize);
+  // Més de quatre píxels per cel·la del MDT ja no es noten.
+  const costat = Math.min(maxPixels, (4 * Math.max(ample, alt)) / graella.cellsize);
   const amplada = Math.max(2, Math.round((costat * ample) / Math.max(ample, alt)));
   const alcada = Math.max(2, Math.round((costat * alt) / Math.max(ample, alt)));
 
   const [zBaix, zAlt] = rangCotes(graella, requadre);
-  const { llum, cel } = campsDeLlum(graella);
+  const { ombra, cel } = campsDeLlum(graella);
   const paleta = PALETA.map(([t, color]) => [t, [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)]);
   const mostrejar = mostrejador(graella);
+
+  // El relleu a la resolució de la textura (amb una vora d'un píxel per a
+  // les derivades) i el pas d'un píxel en metres.
+  const bicubica = mostrejadorBicubic(graella);
+  const pasX = ample / amplada;
+  const pasY = alt / alcada;
+  const ampleZ = amplada + 2;
+  const z = new Float32Array(ampleZ * (alcada + 2));
+  for (let fila = -1; fila <= alcada; fila++) {
+    const y = requadre.maxY - (fila + 0.5) * pasY;
+    for (let col = -1; col <= amplada; col++) {
+      z[(fila + 1) * ampleZ + col + 1] = bicubica(requadre.minX + (col + 0.5) * pasX, y);
+    }
+  }
+  const sol = vectorSol();
 
   const pixels = new Uint8ClampedArray(amplada * alcada * 4);
   for (let fila = 0; fila < alcada; fila++) {
     const y = requadre.maxY - ((fila + 0.5) / alcada) * alt;
     for (let col = 0; col < amplada; col++) {
       const x = requadre.minX + ((col + 0.5) / amplada) * ample;
-      const base = colorPaleta(paleta, (mostrejar(graella.valors, x, y) - zBaix) / (zAlt - zBaix));
-      const directa = mostrejar(llum, x, y);
+      const j = (fila + 1) * ampleZ + col + 1;
+      const base = colorPaleta(paleta, (z[j] - zBaix) / (zAlt - zBaix));
+      // Pendent (Horn) d'aquest píxel, amb el relleu exagerat.
+      const dzdx = (EXAGERACIO * (z[j - ampleZ + 1] + 2 * z[j + 1] + z[j + ampleZ + 1] - z[j - ampleZ - 1] - 2 * z[j - 1] - z[j + ampleZ - 1])) / (8 * pasX);
+      const dzdy = (EXAGERACIO * (z[j - ampleZ - 1] + 2 * z[j - ampleZ] + z[j - ampleZ + 1] - z[j + ampleZ - 1] - 2 * z[j + ampleZ] - z[j + ampleZ + 1])) / (8 * pasY);
+      const lambert = Math.max(0, (-dzdx * sol[0] - dzdy * sol[1] + sol[2]) / Math.hypot(dzdx, dzdy, 1)) / sol[2];
+      const directa = lambert * (LLUM_OMBRA + (1 - LLUM_OMBRA) * mostrejar(ombra, x, y));
       const l = (AMBIENT + DIRECTA * directa) * Math.pow(mostrejar(cel, x, y), OCLUSIO);
       // Al sol, una mica més càlid; a l'ombra, una mica més blau.
       const tint = [1 + 0.06 * (directa - 0.5), 1, 1 - 0.08 * (directa - 0.5)];
@@ -100,34 +127,33 @@ function rangCotes({ ncols, nrows, xll, yll, cellsize, valors }, requadre) {
   return [baix, Math.max(alt, baix + 1)];
 }
 
-// A cada cel·la del MDT: la llum directa (1 = terreny pla al sol, amb les
-// ombres projectades) i la part del cel que es veu (1 = tot).
+// Direcció del sol: [est, nord, amunt].
+function vectorSol() {
+  return [Math.sin(AZIMUT) * Math.cos(ELEVACIO), Math.cos(AZIMUT) * Math.cos(ELEVACIO), Math.sin(ELEVACIO)];
+}
+
+// A cada cel·la del MDT: si hi arriba el sol (1) o és a l'ombra d'una altra
+// muntanya (0, amb la vora suau) i la part del cel que es veu (1 = tot).
 function campsDeLlum({ ncols, nrows, cellsize, valors }) {
-  const sol = [Math.sin(AZIMUT) * Math.cos(ELEVACIO), Math.cos(AZIMUT) * Math.cos(ELEVACIO), Math.sin(ELEVACIO)]; // est, nord, amunt
+  const sol = vectorSol();
   const z = (f, c) => valors[Math.max(0, Math.min(nrows - 1, f)) * ncols + Math.max(0, Math.min(ncols - 1, c))] * EXAGERACIO;
   // Passos (fila, columna) per unitat de distància cap al sol i en 8 direccions.
   const cosEl = Math.cos(ELEVACIO);
   const capAlSol = [-sol[1] / cosEl, sol[0] / cosEl];
   const direccions = Array.from({ length: 8 }, (_, k) => [-Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4)]);
 
-  const llum = new Float32Array(ncols * nrows);
+  const ombra = new Float32Array(ncols * nrows);
   const cel = new Float32Array(ncols * nrows);
   for (let f = 0; f < nrows; f++) {
     for (let c = 0; c < ncols; c++) {
       const z0 = z(f, c);
-      // Pendent (Horn) i Lambert respecte al terreny pla.
-      const dzdx = (z(f - 1, c + 1) + 2 * z(f, c + 1) + z(f + 1, c + 1) - z(f - 1, c - 1) - 2 * z(f, c - 1) - z(f + 1, c - 1)) / (8 * cellsize);
-      const dzdy = (z(f - 1, c - 1) + 2 * z(f - 1, c) + z(f - 1, c + 1) - z(f + 1, c - 1) - 2 * z(f + 1, c) - z(f + 1, c + 1)) / (8 * cellsize);
-      const lambert = Math.max(0, (-dzdx * sol[0] - dzdy * sol[1] + sol[2]) / Math.hypot(dzdx, dzdy, 1)) / sol[2];
-
       // Ombra projectada: l'horitzó cap al sol, amb la vora suau (±3°).
       let horitzo = -Infinity;
       for (const d of DISTANCIES) {
         horitzo = Math.max(horitzo, (z(f + Math.round(d * capAlSol[0]), c + Math.round(d * capAlSol[1])) - z0) / (d * cellsize));
       }
       const marge = ((ELEVACIO - Math.atan(horitzo)) * 180) / Math.PI;
-      const ombra = Math.max(0, Math.min(1, (marge + 2) / 6));
-      llum[f * ncols + c] = lambert * (LLUM_OMBRA + (1 - LLUM_OMBRA) * ombra);
+      ombra[f * ncols + c] = Math.max(0, Math.min(1, (marge + 2) / 6));
 
       // Oclusió: mitjana del cel que es veu en 8 direccions.
       let suma = 0;
@@ -142,7 +168,9 @@ function campsDeLlum({ ncols, nrows, cellsize, valors }) {
       cel[f * ncols + c] = suma / 8;
     }
   }
-  return { llum, cel };
+  // La vora de l'ombra es calcula cel·la a cel·la i fa esglaons: es
+  // difumina una mica (també és més real, la penombra).
+  return { ombra: difuminar3x3(ombra, ncols, nrows), cel };
 }
 
 function colorPaleta(paleta, t) {
@@ -172,5 +200,64 @@ function mostrejador({ ncols, nrows, xll, yll, cellsize }) {
       camp[i + ncols] * (1 - tx) * ty +
       camp[i + ncols + 1] * tx * ty
     );
+  };
+}
+
+// Mitjana ponderada (1-2-1 en cada direcció) de cada cel·la amb les veïnes.
+function suavitzar({ ncols, nrows, valors }) {
+  const valor = (f, c) => valors[Math.max(0, Math.min(nrows - 1, f)) * ncols + Math.max(0, Math.min(ncols - 1, c))];
+  const sortida = new Float32Array(ncols * nrows);
+  for (let f = 0; f < nrows; f++) {
+    for (let c = 0; c < ncols; c++) {
+      let suma = 0;
+      for (let df = -1; df <= 1; df++) {
+        for (let dc = -1; dc <= 1; dc++) suma += (2 - Math.abs(df)) * (2 - Math.abs(dc)) * valor(f + df, c + dc);
+      }
+      sortida[f * ncols + c] = suma / 16;
+    }
+  }
+  return sortida;
+}
+
+// Mitjana de cada cel·la amb les seves veïnes (3 x 3).
+function difuminar3x3(camp, ncols, nrows) {
+  const sortida = new Float32Array(camp.length);
+  for (let f = 0; f < nrows; f++) {
+    for (let c = 0; c < ncols; c++) {
+      let suma = 0;
+      for (let df = -1; df <= 1; df++) {
+        const ff = Math.max(0, Math.min(nrows - 1, f + df));
+        for (let dc = -1; dc <= 1; dc++) suma += camp[ff * ncols + Math.max(0, Math.min(ncols - 1, c + dc))];
+      }
+      sortida[f * ncols + c] = suma / 9;
+    }
+  }
+  return sortida;
+}
+
+// Mostreig bicúbic (Catmull-Rom) de l'altitud a la posició (x, y): una
+// superfície suau, sense les arestes de la bilineal a cada cel·la.
+function mostrejadorBicubic({ ncols, nrows, xll, yll, cellsize, valors }) {
+  const yTop = yll + nrows * cellsize;
+  const valor = (f, c) => valors[Math.max(0, Math.min(nrows - 1, f)) * ncols + Math.max(0, Math.min(ncols - 1, c))];
+  const pesos = (t) => [
+    ((-t + 2) * t - 1) * t / 2,
+    ((3 * t - 5) * t * t + 2) / 2,
+    ((-3 * t + 4) * t + 1) * t / 2,
+    (t - 1) * t * t / 2,
+  ];
+  return (x, y) => {
+    const fc = (x - xll) / cellsize - 0.5;
+    const ff = (yTop - y) / cellsize - 0.5;
+    const c0 = Math.floor(fc);
+    const f0 = Math.floor(ff);
+    const px = pesos(fc - c0);
+    const py = pesos(ff - f0);
+    let suma = 0;
+    for (let j = 0; j < 4; j++) {
+      const fila = f0 - 1 + j;
+      suma += py[j] * (px[0] * valor(fila, c0 - 1) + px[1] * valor(fila, c0) + px[2] * valor(fila, c0 + 1) + px[3] * valor(fila, c0 + 2));
+    }
+    return suma;
   };
 }
