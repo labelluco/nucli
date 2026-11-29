@@ -32,6 +32,10 @@ const PALETA = [
 const PERCENTIL = 0.01;
 
 // Sol de la textura: del nord-oest, baix (la llum rasant ressalta el relleu).
+// És la convenció dels mapes de relleu (amb la llum de baix, el relleu es
+// llegeix invertit) i la del visor a totes les capes. Es va provar el
+// sud-oest, més real (obagues fosques), i Mario va preferir la coherència
+// amb les altres capes (2026-11-29).
 const AZIMUT = (315 * Math.PI) / 180;
 const ELEVACIO = (32 * Math.PI) / 180;
 // Exageració del relleu per a l'ombrejat i les ombres (no per al model).
