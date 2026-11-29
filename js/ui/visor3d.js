@@ -9,7 +9,7 @@
 //    una rotació (determinant +1), no un mirall: l'orientació dels
 //    triangles (cap enfora) es conserva.
 //  - llum real de Three.js (computeVertexNormals), sol del nord-oest a
-//    45° d'alçada, com a la resta de l'app;
+//    45° d'alçada, com a la resta de l'app (del sud-oest a la capa artística);
 //  - exageració vertical 1 per defecte (fidelitat geomètrica).
 //
 // Novetats: superfície i laterals en malles separades (la superfície
@@ -173,6 +173,7 @@ export class Visor3D {
   /** 'ortofoto' | 'artistica' | 'altitud' | 'pendent' | 'neutre' */
   aplicarCapa(capa) {
     this._capa = capa;
+    this._aplicarSol();
     if (!this._superficie) return;
     const material = this._superficie.material;
     const geometria = this._superficie.geometry;
@@ -251,7 +252,12 @@ export class Visor3D {
     if (!this._llumSol) return;
     const sol = this._sol;
     if (!sol) {
-      this._llumSol.position.set(-0.5, 0.707, -0.5);
+      // Sol del nord-oest (com els mapes plans) o, a la capa artística, del
+      // sud-oest, com el de la seva textura (vegeu texturaArtistica.js); el
+      // farciment, del costat contrari.
+      const sudOest = this._capa === 'artistica';
+      this._llumSol.position.set(-0.5, 0.707, sudOest ? 0.5 : -0.5);
+      this._llumFarciment.position.set(0.6, 0.3, sudOest ? -0.7 : 0.7);
       this._llumSol.intensity = 0.85;
       this._llumCel.intensity = 0.6;
       this._llumFarciment.intensity = 0.25;
