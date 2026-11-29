@@ -14,8 +14,8 @@
 //
 // Novetats: superfície i laterals en malles separades (la superfície
 // indexada, amb normals suaus; les parets amb normals planes), i cinc
-// capes: ortofoto PNOA com a textura, relleu (textura sintètica feta amb el
-// MDT, vegeu serveis/texturaRelleu.js), color per altitud, color per
+// capes: ortofoto PNOA com a textura, natural (l'ortofoto classificada i
+// repintada, vegeu serveis/texturaNatural.js), color per altitud, color per
 // pendent o neutre. Opcionalment, les cotes màxima i mínima (tija i etiqueta)
 // i punts marcats per l'app (mostrarPunts: un punt d'observació, una antena...)
 // i línies que segueixen el relleu (mostrarLinies: un track, una ruta).
@@ -60,7 +60,7 @@ export class Visor3D {
     this._model = null;
     this._opcions = null;
     this._textura = null;
-    this._texturaRelleu = null;
+    this._texturaNatural = null;
     this._capa = 'neutre';
     this._grup = null;
     this._idAnimacio = null;
@@ -89,7 +89,7 @@ export class Visor3D {
 
   /**
    * @param {ReturnType<import('../geometria/solid.js').construirModel>} model
-   * @param {{exageracio?: number, gruixBaseMetres?: number, ambLaterals?: boolean, textura?: {url?: string, canvas?: HTMLCanvasElement, requadre: object}|null, capa?: 'ortofoto'|'relleu'|'altitud'|'pendent'|'neutre', direccioCamera?: number[]}} opcions
+   * @param {{exageracio?: number, gruixBaseMetres?: number, ambLaterals?: boolean, textura?: {url?: string, canvas?: HTMLCanvasElement, requadre: object}|null, capa?: 'ortofoto'|'natural'|'altitud'|'pendent'|'neutre', direccioCamera?: number[]}} opcions
    *   direccioCamera: d'on mira la càmera al principi, [x, y, z] de l'escena
    *   (x = est, y = amunt, z = sud); per defecte, des del sud-est.
    */
@@ -152,30 +152,30 @@ export class Visor3D {
   }
 
   /**
-   * Textura de relleu (la de generarModel().texturaRelleu()) per a la capa
-   * 'relleu'. Es posa a part perquè només es calcula si es demana; un model
+   * Textura natural (la de generarModel().texturaNatural()) per a la capa
+   * 'natural'. Es posa a part perquè només es calcula si es demana; un model
    * nou (mostrar) la descarta.
-   * @param {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}} relleu
+   * @param {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}} natural
    */
-  posarTexturaRelleu(relleu) {
+  posarTexturaNatural(natural) {
     if (!this._model) return;
-    this._texturaRelleu?.dispose();
-    this._texturaRelleu = new THREE.CanvasTexture(relleu.canvas);
-    this._texturaRelleu.encoding = THREE.sRGBEncoding;
-    this._texturaRelleu.anisotropy = this._renderer.capabilities.getMaxAnisotropy();
-    this.actualitzar({ texturaRelleu: relleu });
+    this._texturaNatural?.dispose();
+    this._texturaNatural = new THREE.CanvasTexture(natural.canvas);
+    this._texturaNatural.encoding = THREE.sRGBEncoding;
+    this._texturaNatural.anisotropy = this._renderer.capabilities.getMaxAnisotropy();
+    this.actualitzar({ texturaNatural: natural });
   }
 
-  /** 'ortofoto' | 'relleu' | 'altitud' | 'pendent' | 'neutre' */
+  /** 'ortofoto' | 'natural' | 'altitud' | 'pendent' | 'neutre' */
   aplicarCapa(capa) {
     this._capa = capa;
     if (!this._superficie) return;
     const material = this._superficie.material;
     const geometria = this._superficie.geometry;
-    const relleu = capa === 'relleu' && geometria.userData.uvRelleu;
-    material.map = capa === 'ortofoto' ? this._textura : relleu ? this._texturaRelleu : null;
+    const natural = capa === 'natural' && geometria.userData.uvNatural;
+    material.map = capa === 'ortofoto' ? this._textura : natural ? this._texturaNatural : null;
     // Cada textura té les seves coordenades (l'ortofoto pot ser en Web Mercator).
-    geometria.setAttribute('uv', relleu ? geometria.userData.uvRelleu : geometria.userData.uvOrtofoto);
+    geometria.setAttribute('uv', natural ? geometria.userData.uvNatural : geometria.userData.uvOrtofoto);
     material.vertexColors = capa === 'altitud' || capa === 'pendent';
     if (material.vertexColors) {
       geometria.setAttribute('color', geometria.userData[capa === 'pendent' ? 'colorsPendent' : 'colorsAltitud']);
@@ -319,8 +319,8 @@ export class Visor3D {
     // suaus (sense facetes visibles).
     const posicions = new Float32Array(n * 3);
     const uvs = new Float32Array(n * 2);
-    const aUVRelleu = this._opcions.texturaRelleu?.aUV;
-    const uvsRelleu = aUVRelleu ? new Float32Array(n * 2) : null;
+    const aUVNatural = this._opcions.texturaNatural?.aUV;
+    const uvsNatural = aUVNatural ? new Float32Array(n * 2) : null;
     const colors = new Float32Array(n * 3);
     const colorsPendent = new Float32Array(n * 3);
     const pendents = pendentsPerVertex(model);
@@ -342,7 +342,7 @@ export class Visor3D {
         uvs[i * 2] = (x - requadreTextura.minX) / (requadreTextura.maxX - requadreTextura.minX);
         uvs[i * 2 + 1] = (y - requadreTextura.minY) / (requadreTextura.maxY - requadreTextura.minY);
       }
-      if (aUVRelleu) uvsRelleu.set(aUVRelleu(x, y), i * 2);
+      if (aUVNatural) uvsNatural.set(aUVNatural(x, y), i * 2);
       color.set(colorAltitud(z, model.altitudMinima, model.altitudMaxima).fillColor);
       colors.set([color.r, color.g, color.b], i * 3);
       color.set(colorPendent(pendents[i]).fillColor);
@@ -351,7 +351,7 @@ export class Visor3D {
     const geometriaSuperficie = new THREE.BufferGeometry();
     geometriaSuperficie.setAttribute('position', new THREE.BufferAttribute(posicions, 3));
     geometriaSuperficie.userData.uvOrtofoto = new THREE.BufferAttribute(uvs, 2);
-    if (uvsRelleu) geometriaSuperficie.userData.uvRelleu = new THREE.BufferAttribute(uvsRelleu, 2);
+    if (uvsNatural) geometriaSuperficie.userData.uvNatural = new THREE.BufferAttribute(uvsNatural, 2);
     geometriaSuperficie.setAttribute('uv', geometriaSuperficie.userData.uvOrtofoto);
     geometriaSuperficie.userData.colorsAltitud = new THREE.BufferAttribute(colors, 3);
     geometriaSuperficie.userData.colorsPendent = new THREE.BufferAttribute(colorsPendent, 3);
@@ -661,7 +661,7 @@ export class Visor3D {
       o.material?.dispose();
     });
     this._textura?.dispose();
-    this._texturaRelleu?.dispose();
+    this._texturaNatural?.dispose();
     this._controls?.dispose();
     this._renderer?.dispose();
     this._renderer?.domElement.remove();
@@ -699,7 +699,7 @@ export class Visor3D {
     this._grup = null;
     this._superficie = null;
     this._textura = null;
-    this._texturaRelleu = null;
+    this._texturaNatural = null;
     this._renderer = null;
     this._controls = null;
     this._escena = null;

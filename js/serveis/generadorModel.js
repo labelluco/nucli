@@ -6,11 +6,16 @@ import { Terreny } from '../geometria/terreny.js';
 import { construirModel, girarModel, desferGir } from '../geometria/solid.js';
 import { limitsDeParts } from '../geometria/poligon.js';
 import { fontPer, fontMundial } from './fontsDades.js';
-import { pintarRelleu } from './texturaRelleu.js';
+import { carregarImatge } from './ortofoto.js';
+import { pintarNatural } from './texturaNatural.js';
 
-// La textura de relleu no passa d'aquí: com que surt del MDT, més píxels
-// només afegeixen soroll, i el càlcul creix amb el quadrat del costat.
-const MAX_PIXELS_RELLEU = 1024;
+// La textura natural (vegeu texturaNatural.js) no passa d'aquí: el càlcul i
+// la memòria creixen amb el quadrat del costat (1536 px: 1-3 s i uns 150 MB).
+const MAX_PIXELS_NATURAL = 1536;
+// La textura natural demana el MDT amb aquestes cel·les al llarg del costat
+// més llarg (sense baixar del pas mínim de la font): més detall que el
+// model, que en té 80-280 (NIVELLS_DETALL).
+const CELLES_MDT_NATURAL = 640;
 
 // Punts al llarg del costat més llarg de la zona per a cada nivell.
 export const NIVELLS_DETALL = { baix: 80, mitja: 160, alt: 280 };
@@ -109,23 +114,56 @@ export async function generarModel(zona, detall, onProgres = () => {}, { maxPixe
     pas,
     terreny,
     textura,
-    // Es calcula només si es demana (la capa «Relleu»): uns centenars de ms.
-    texturaRelleu: (opcionsRelleu) =>
-      texturaRelleu(graella, requadreTextura, model.gir, {
-        maxPixels: Math.min(maxPixelsTextura ?? MAX_PIXELS_RELLEU, MAX_PIXELS_RELLEU),
-        ...opcionsRelleu,
+    // Es calcula només si es demana (la capa «Natural»): uns segons.
+    texturaNatural: () =>
+      texturaNatural({
+        font,
+        requadre: requadreTextura,
+        textura,
+        graella,
+        pas,
+        gir: model.gir,
+        maxPixels: Math.min(maxPixelsTextura ?? MAX_PIXELS_NATURAL, MAX_PIXELS_NATURAL),
       }),
     font: { id: font.id, etiqueta: font.etiqueta, atribucio: font.atribucio },
   };
 }
 
 /**
- * La textura sintètica de relleu (vegeu texturaRelleu.js) en un canvas, amb
- * la coordenada de textura de cada vèrtex del model (desfent el gir, si n'hi ha).
- * @returns {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}}
+ * La textura natural (vegeu texturaNatural.js) en un canvas, amb la
+ * coordenada de textura de cada vèrtex del model (desfent el gir, si n'hi ha).
+ * Fa servir l'ortofoto del model (els seus píxels) i un MDT més fi que el
+ * del model, si la font en té.
+ * @returns {Promise<{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}>}
  */
-function texturaRelleu(graella, requadre, gir, opcions) {
-  const { amplada, alcada, pixels } = pintarRelleu(graella, requadre, opcions);
+async function texturaNatural({ font, requadre, textura, graella, pas, gir, maxPixels }) {
+  const costat = Math.max(requadre.maxX - requadre.minX, requadre.maxY - requadre.minY);
+  const pasFi = Math.max(font.pasMinim ?? PAS_MINIM_METRES, costat / CELLES_MDT_NATURAL);
+  const [mdt, imatge] = await Promise.all([
+    pasFi < pas * 0.8
+      ? font.graella(
+          {
+            minX: requadre.minX - 2 * pasFi,
+            minY: requadre.minY - 2 * pasFi,
+            maxX: requadre.maxX + 2 * pasFi,
+            maxY: requadre.maxY + 2 * pasFi,
+          },
+          pasFi
+        )
+      : graella,
+    carregarImatge(textura.url),
+  ]);
+  const canvasOrto = document.createElement('canvas');
+  canvasOrto.width = imatge.naturalWidth;
+  canvasOrto.height = imatge.naturalHeight;
+  const context = canvasOrto.getContext('2d', { willReadFrequently: true });
+  context.drawImage(imatge, 0, 0);
+  const orto = { amplada: canvasOrto.width, alcada: canvasOrto.height, dades: context.getImageData(0, 0, canvasOrto.width, canvasOrto.height).data };
+
+  // Es cedeix el fil perquè la interfície pinti el missatge de càrrega
+  // abans del càlcul (que és síncron).
+  await new Promise((resoldre) => setTimeout(resoldre, 30));
+  const { amplada, alcada, pixels } = pintarNatural(orto, textura.aUVUtm, mdt, requadre, { maxPixels });
   const canvas = document.createElement('canvas');
   canvas.width = amplada;
   canvas.height = alcada;
