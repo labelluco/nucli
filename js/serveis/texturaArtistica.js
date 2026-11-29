@@ -38,6 +38,9 @@ const PERCENTIL = 0.01;
 // amb les altres capes (2026-11-29).
 const AZIMUT = (315 * Math.PI) / 180;
 const ELEVACIO = (32 * Math.PI) / 180;
+// Provat i descartat amb Mario (2026-11-29): realçar la curvatura (carenes
+// clares, barrancs foscos) destaca els errors i les imperfeccions del MDT;
+// ombres suaus, ombrejat multidireccional i oclusió fina hi aporten poc.
 // Exageració del relleu per a l'ombrejat i les ombres (no per al model).
 const EXAGERACIO = 1.5;
 // Llum: ambiental + directa, i quant fosqueja l'oclusió.
