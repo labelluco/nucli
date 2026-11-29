@@ -6,6 +6,11 @@ import { Terreny } from '../geometria/terreny.js';
 import { construirModel, girarModel, desferGir } from '../geometria/solid.js';
 import { limitsDeParts } from '../geometria/poligon.js';
 import { fontPer, fontMundial } from './fontsDades.js';
+import { pintarRelleu } from './texturaRelleu.js';
+
+// La textura de relleu no passa d'aquí: com que surt del MDT, més píxels
+// només afegeixen soroll, i el càlcul creix amb el quadrat del costat.
+const MAX_PIXELS_RELLEU = 1024;
 
 // Punts al llarg del costat més llarg de la zona per a cada nivell.
 export const NIVELLS_DETALL = { baix: 80, mitja: 160, alt: 280 };
@@ -104,8 +109,30 @@ export async function generarModel(zona, detall, onProgres = () => {}, { maxPixe
     pas,
     terreny,
     textura,
+    // Es calcula només si es demana (la capa «Relleu»): uns centenars de ms.
+    texturaRelleu: (opcionsRelleu) =>
+      texturaRelleu(graella, requadreTextura, model.gir, {
+        maxPixels: Math.min(maxPixelsTextura ?? MAX_PIXELS_RELLEU, MAX_PIXELS_RELLEU),
+        ...opcionsRelleu,
+      }),
     font: { id: font.id, etiqueta: font.etiqueta, atribucio: font.atribucio },
   };
+}
+
+/**
+ * La textura sintètica de relleu (vegeu texturaRelleu.js) en un canvas, amb
+ * la coordenada de textura de cada vèrtex del model (desfent el gir, si n'hi ha).
+ * @returns {{canvas: HTMLCanvasElement, aUV: (x: number, y: number) => [number, number]}}
+ */
+function texturaRelleu(graella, requadre, gir, opcions) {
+  const { amplada, alcada, pixels } = pintarRelleu(graella, requadre, opcions);
+  const canvas = document.createElement('canvas');
+  canvas.width = amplada;
+  canvas.height = alcada;
+  canvas.getContext('2d').putImageData(new ImageData(pixels, amplada, alcada), 0, 0);
+  const { minX, minY, maxX, maxY } = requadre;
+  const aUVUtm = (x, y) => [(x - minX) / (maxX - minX), (y - minY) / (maxY - minY)];
+  return { canvas, aUV: gir ? (x, y) => aUVUtm(...desferGir([x, y], gir)) : aUVUtm };
 }
 
 async function demanarGraella(zona, detall, font) {
