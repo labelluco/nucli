@@ -3,7 +3,7 @@
 // sinó fer-se entendre d'un cop d'ull:
 //   - color per altitud (tintes hipsomètriques), amb la paleta repartida
 //     entre les cotes de la zona: una serra de 400 m també té tot el degradat;
-//   - ombrejat amb llum rasant del sud-oest i el relleu exagerat;
+//   - ombrejat amb llum rasant del nord-oest i el relleu exagerat;
 //   - ombres projectades (sense arribar a negre: el relleu s'ha de llegir
 //     també a l'ombra);
 //   - oclusió del cel: les valls estretes i els barrancs fosquegen.
@@ -31,12 +31,8 @@ const PALETA = [
 // un forat aïllat no s'emporta tot el degradat.
 const PERCENTIL = 0.01;
 
-// Sol de la textura: del sud-oest, baix (la llum rasant ressalta el relleu).
-// No del nord-oest dels mapes plans: en una maqueta d'un lloc real, les
-// obagues han de ser obagues, i en 3D no hi ha la il·lusió d'inversió (el
-// relleu que es llegeix al revés amb la llum de baix). Decidit amb Mario
-// (2026-11-29); el visor posa la seva llum al mateix lloc en aquesta capa.
-const AZIMUT = (225 * Math.PI) / 180;
+// Sol de la textura: del nord-oest, baix (la llum rasant ressalta el relleu).
+const AZIMUT = (315 * Math.PI) / 180;
 const ELEVACIO = (32 * Math.PI) / 180;
 // Exageració del relleu per a l'ombrejat i les ombres (no per al model).
 const EXAGERACIO = 1.5;
