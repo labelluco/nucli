@@ -8,6 +8,7 @@
 //   textura(requadre, maxPixels?) -> { url, requadre, aUV? } per al visor 3D
 //   carregarTextura(...)    -> el mateix, asíncron (opcional; més ràpid)
 //   pasMinim                -> no té sentit un pas més fi que les dades
+//   pasExacte(pas)          -> el pas més proper que no deixa graons (opcional)
 //   etiqueta, atribucio     -> per explicar-ho a la persona usuària
 
 import { ServeiMDT } from './mdt.js';
@@ -29,6 +30,7 @@ export function fontIGN(crs) {
     etiqueta: 'MDT de l\'IGN (5 m) i PNOA',
     atribucio: `${ATRIBUCIO_MDT_IGN}. ${ATRIBUCIO_PNOA}`,
     graella: (requadre, pas) => ServeiMDT.consultarGraella(requadre, pas, crs),
+    pasExacte: (pas) => ServeiMDT.pasExacte(pas),
     textura: (requadre, maxPixels = 2048) => ({ url: urlOrtofoto(requadre, maxPixels, crs).url, requadre }),
     // Asíncrona i preferible: amb tessel·les WMTS, que arriben de seguida;
     // si fallen, la de sempre (el WMS, que pot trigar mig minut).

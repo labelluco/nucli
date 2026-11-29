@@ -135,9 +135,14 @@ export async function generarModel(zona, detall, onProgres = () => {}, { maxPixe
  */
 async function texturaArtistica({ font, requadre, graella, pas, gir, maxPixels }) {
   const costat = Math.max(requadre.maxX - requadre.minX, requadre.maxY - requadre.minY);
-  const pasFi = Math.max(font.pasMinim ?? PAS_MINIM_METRES, costat / CELLES_MDT_ARTISTICA);
+  const pasIdeal = Math.max(font.pasMinim ?? PAS_MINIM_METRES, costat / CELLES_MDT_ARTISTICA);
+  // Un pas que el servei no hagi de remostrejar a salts (vegeu
+  // ServeiMDT.pasExacte): els graons es veurien com una trama a l'ombrejat.
+  const pasFi = font.pasExacte ? font.pasExacte(pasIdeal) : pasIdeal;
+  // La graella del model només serveix si té aquest mateix pas (si no,
+  // també pot tenir graons).
   const mdt =
-    pasFi < pas * 0.8
+    pasFi !== pas
       ? await font.graella(
           {
             minX: requadre.minX - 2 * pasFi,

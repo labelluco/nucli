@@ -23,7 +23,24 @@ const URL_WCS = 'https://servicios.idee.es/wcs-inspire/mdt';
 const PASSOS_COBERTURA = [5, 25, 200];
 const FAMILIA_COBERTURA = { 'EPSG:25830': 'Elevacion25830', 'EPSG:32628': 'Elevacion4083' };
 
+function pasCoberturaPer(pasMetres) {
+  return [...PASSOS_COBERTURA].reverse().find((p) => p <= pasMetres) ?? PASSOS_COBERTURA[0];
+}
+
 export class ServeiMDT {
+  /**
+   * El pas més proper a l'indicat que és múltiple exacte del de la
+   * cobertura. El servei remostreja pel veí més proper: amb un pas que no
+   * ho és (12,5 m a partir de la de 5 m), agafa ara 2 cel·les, ara 3, i el
+   * relleu surt amb graons regulars que l'ombrejat converteix en una
+   * trama de quadrets.
+   * @param {number} pasMetres
+   */
+  static pasExacte(pasMetres) {
+    const cobertura = pasCoberturaPer(pasMetres);
+    return cobertura * Math.max(1, Math.round(pasMetres / cobertura));
+  }
+
   /**
    * Graella d'altituds que cobreix el requadre donat (en metres UTM),
    * amb el pas indicat. El requadre s'amplia fins a un nombre enter de
@@ -42,7 +59,7 @@ export class ServeiMDT {
     const maxX = requadre.minX + ncols * pasMetres;
     const maxY = requadre.minY + nrows * pasMetres;
 
-    const pasCobertura = [...PASSOS_COBERTURA].reverse().find((p) => p <= pasMetres) ?? PASSOS_COBERTURA[0];
+    const pasCobertura = pasCoberturaPer(pasMetres);
 
     const params = new URLSearchParams({
       SERVICE: 'WCS',
