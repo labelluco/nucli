@@ -12,4 +12,7 @@ export const EN = {
   "Aquesta clau no és d'aquesta app.": "This key is not for this app.",
   "Enganxa la clau de llicència que vas rebre per correu i prem «Activar la clau».": "Paste the license key you received by email and press «Activate key».",
   'No s\'ha pogut carregar el generador de PDF. Comprova la connexió.': 'The PDF generator could not be loaded. Check your connection.',
+  // Botó Enrere d'Android (ui/sortirAmbEnrere.js)
+  'Torna a prémer Enrere per sortir': 'Press Back again to exit',
+  'Torna a prémer Enrere per deixar l\'app en segon pla': 'Press Back again to leave the app running in the background',
 };

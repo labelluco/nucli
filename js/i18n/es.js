@@ -12,4 +12,7 @@ export const ES = {
   "Aquesta clau no és d'aquesta app.": "Esta clave no es de esta app.",
   "Enganxa la clau de llicència que vas rebre per correu i prem «Activar la clau».": "Pega la clave de licencia que recibiste por correo y pulsa «Activar la clave».",
   'No s\'ha pogut carregar el generador de PDF. Comprova la connexió.': 'No se ha podido cargar el generador de PDF. Comprueba la conexión.',
+  // Botó Enrere d'Android (ui/sortirAmbEnrere.js)
+  'Torna a prémer Enrere per sortir': 'Vuelve a pulsar Atrás para salir',
+  'Torna a prémer Enrere per deixar l\'app en segon pla': 'Vuelve a pulsar Atrás para dejar la app en segundo plano',
 };
