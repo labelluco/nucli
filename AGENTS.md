@@ -17,7 +17,7 @@ d'origen a `nucli/VERSIO`. Els canvis es fan sempre aquí, mai a la còpia d'una
 - `js/serveis/`: consultes externes i dades, sense DOM de pàgina ni Leaflet (cadastre, mdt, mdtMundial, fontsDades, ortofoto...)
 - `js/geometria/`: càlcul pur (polígons, projecció UTM, graella del terreny, gradients de Horn, sòlid 3D)
 - `js/exportadors/`, `js/model/`, `js/paisos/`, `js/pagaments/`, `js/i18n/` (el català és la clau), `js/dades/`
-- `js/ui/`: components amb DOM, Leaflet o Three.js (mapaBase, dibuixPoligon, visor3d, avisos, descarrega)
+- `js/ui/`: components amb DOM, Leaflet o Three.js (mapaBase, dibuixPoligon, visor3d, avisos, descarrega, fullInferior, sortirAmbEnrere)
 - `css/nucli.css`: paleta i components; `img/abelluco/`: logotips
 - `eines/verificar.mjs` i `eines/servidor.mjs`: s'executen des de l'arrel de cada app
 
