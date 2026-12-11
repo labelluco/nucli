@@ -14,4 +14,5 @@ export const ES = {
   'No s\'ha pogut carregar el generador de PDF. Comprova la connexió.': 'No se ha podido cargar el generador de PDF. Comprueba la conexión.',
   // Botó Enrere d'Android (ui/sortirAmbEnrere.js)
   'Torna a prémer Enrere per sortir': 'Vuelve a pulsar Atrás para salir',
+  'Torna a prémer Enrere per deixar l\'app en segon pla': 'Vuelve a pulsar Atrás para dejar la app en segundo plano',
 };
