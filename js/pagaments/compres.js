@@ -83,8 +83,11 @@ export class ProveidorDemo {
  * producte a la Play Console és el mateix que l'id de l'app (p. ex.
  * "exportacio"), o el que digui producte.idPlay.
  *
- * La compra la valida Google i el connector la confirma (acknowledge) sol;
- * sense confirmar, Google la retornaria al cap de 3 dies. Per si no hi ha
+ * La compra la valida Google i l'app l'ha de confirmar (acknowledge): sense
+ * confirmar, Google la retorna al cap de 3 dies. El connector ho intenta en
+ * comprar, però no amb les compres acabades fora de l'app (un codi bescanviat
+ * a la Play Store, un pagament pendent que es completa després); per això, en
+ * llegir les compres es confirmen les que encara no ho estan. Per si no hi ha
  * connexió, es desa l'última llista de compres coneguda al dispositiu: així
  * qui ha pagat pot continuar exportant fora de cobertura.
  */
@@ -94,6 +97,7 @@ export class ProveidorPlay {
     this.esDemo = false;
     this._clau = `${app}-compres-play`;
     this._preus = new Map();
+    this._cua = Promise.resolve();
   }
 
   static disponible() {
@@ -101,8 +105,19 @@ export class ProveidorPlay {
     return Boolean(capacitor?.isNativePlatform?.() && capacitor.isPluginAvailable?.(CONNECTOR_PLAY));
   }
 
+  /**
+   * Les crides van en fila: el connector només té una connexió amb Google i
+   * cada crida talla l'anterior, que es podria quedar sense resposta. Per això
+   * també tenen un límit de temps. La compra fa cua però no té límit (espera
+   * la persona) ni fa esperar les següents: si es quedés penjada, les
+   * bloquejaria.
+   */
   _cridar(metode, opcions = {}) {
-    return globalThis.Capacitor.nativePromise(CONNECTOR_PLAY, metode, opcions);
+    const cridar = () => globalThis.Capacitor.nativePromise(CONNECTOR_PLAY, metode, opcions);
+    if (metode === 'purchaseProduct') return this._cua.then(cridar);
+    const resposta = this._cua.then(() => ambLimit(cridar(), LIMIT_CRIDA_MS));
+    this._cua = resposta.catch(() => {});
+    return resposta;
   }
 
   _idPlay(producte) {
@@ -123,7 +138,10 @@ export class ProveidorPlay {
       const { purchases = [] } = await this._cridar('getPurchases', { productType: 'inapp' });
       // A Android, "1" és una compra pagada; "0" un pagament pendent (en
       // efectiu, per exemple), que encara no dona dret al producte.
-      const ids = [...new Set(purchases.filter((c) => c.purchaseState === '1').map((c) => c.productIdentifier))];
+      const pagades = purchases.filter((c) => c.purchaseState === '1');
+      const ids = [...new Set(pagades.map((c) => c.productIdentifier))];
+      // Sense esperar-la: qui ha pagat no ha de dependre de la confirmació.
+      this._confirmar(pagades.filter((c) => c.isAcknowledged === false));
       try {
         localStorage.setItem(this._clau, JSON.stringify(ids));
       } catch {
@@ -133,6 +151,17 @@ export class ProveidorPlay {
     } catch (error) {
       console.warn('ProveidorPlay: no s\'han pogut llegir les compres; es fan servir les últimes conegudes', error);
       return this._desades();
+    }
+  }
+
+  /** Confirma les compres a Google. Si falla, es tornarà a provar a la pròxima lectura. */
+  async _confirmar(compres) {
+    for (const { purchaseToken } of compres) {
+      try {
+        await this._cridar('acknowledgePurchase', { purchaseToken });
+      } catch (error) {
+        console.warn('ProveidorPlay: no s\'ha pogut confirmar una compra', error);
+      }
     }
   }
 
@@ -171,16 +200,21 @@ export class ProveidorPlay {
   }
 
   async restaurar() {
-    try {
-      await this._cridar('restorePurchases');
-    } catch (error) {
-      console.warn('ProveidorPlay: restorePurchases ha fallat; es llegeixen les compres igualment', error);
-    }
     return this.compresActives();
   }
 }
 
 const CONNECTOR_PLAY = 'NativePurchases';
+const LIMIT_CRIDA_MS = 15000;
+
+/** La promesa, o un error si triga més de `ms`. */
+function ambLimit(promesa, ms) {
+  let rellotge;
+  const limit = new Promise((_, rebutjar) => {
+    rellotge = setTimeout(() => rebutjar(new Error('Google Play no respon')), ms);
+  });
+  return Promise.race([promesa, limit]).finally(() => clearTimeout(rellotge));
+}
 
 /**
  * Proveïdor web amb Polar (polar.sh), sense servidor propi. Polar fa de
@@ -373,6 +407,36 @@ export class GestorCompres {
     this.proveidor = proveidor;
     this.productes = productes;
     this._actius = null;
+    this._lectura = null;
+    this._comprant = false;
+    // A Google Play una compra es pot acabar fora de l'app: es llegeixen en
+    // obrir-la i cada vegada que s'hi torna.
+    if (proveidor.nom === 'play') {
+      this._rellegir();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this._rellegir();
+      });
+    }
+  }
+
+  /** Les compres actives, amb una sola lectura alhora encara que la demanin diversos llocs. */
+  _llegir() {
+    this._lectura ??= this.proveidor
+      .compresActives()
+      .then((ids) => new Set(ids))
+      .finally(() => (this._lectura = null));
+    return this._lectura;
+  }
+
+  /** Torna a llegir les compres i avisa l'app si han canviat. Mai durant una compra: ja es llegeixen en acabar. */
+  async _rellegir() {
+    if (this._comprant) return;
+    const abans = this._actius;
+    const ara = await this._llegir();
+    this._actius = ara;
+    if (abans && [...abans].sort().join() !== [...ara].sort().join()) {
+      document.dispatchEvent(new CustomEvent('compres-canviades'));
+    }
   }
 
   producte(id) {
@@ -387,14 +451,22 @@ export class GestorCompres {
   }
 
   async teProducte(id) {
-    if (!this._actius) this._actius = new Set(await this.proveidor.compresActives());
+    if (!this._actius) this._actius = await this._llegir();
     return this._actius.has(id);
   }
 
   async comprar(id) {
     const producte = this.producte(id);
     if (!producte) throw new Error(`GestorCompres: producte desconegut "${id}"`);
-    const fet = await this.proveidor.comprar(producte);
+    this._comprant = true;
+    let fet;
+    try {
+      fet = await this.proveidor.comprar(producte);
+    } finally {
+      this._comprant = false;
+      // Cancel·lada o pendent: potser mentrestant s'ha completat fora de l'app.
+      if (!fet && this.proveidor.nom === 'play') this._rellegir();
+    }
     if (fet) {
       this._actius = null;
       document.dispatchEvent(new CustomEvent('compres-canviades'));
